@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Inventory</title>
+    <link rel="stylesheet" href="../css/inventory.css">
+</head>
+
+<body>
+    <!-- Main page navigation. -->
+    <nav>
+        <a href="index.html">Home</a>
+        <a href="inventory.html">Inventory</a>
+        <a href="backstock.html">Backstock</a>
+        <button type="button" id="logout-button">Log Out</button>
+    </nav>
+
+    <h1>Inventory Management</h1>
+    <p><small>This is the inventory management section.</small></p>
+
+    <!-- Inventory table. -->
+    <section id="inventory-list">
+        <h2>Current Inventory</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Item Name</th>
+                    <th>Item Code</th>
+                    <th>Category</th>
+                    <th>Quantity</th>
+                    <th>Expiration Date</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="inventory-table-body"></tbody>
+        </table>
+    </section>
+
+    <!-- Search and sorting controls. -->
+    <section id="search-inventory">
+        <h2>Search Inventory</h2>
+        <form id="inventory-search-form">
+            <label for="search-query">Search by Item Name or Code:</label>
+            <input type="text" id="search-query" name="search-query" required>
+            <input type="submit" value="Search">
+            <button type="button" id="show-all-inventory">Show All</button>
+            <button type="button" id="sort-by-category">Sort by Category</button>
+        </form>
+    </section>
+
+    <!-- Firebase libraries. -->
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+    <script>
+        // Connect this page to Firebase.
+        const firebaseConfig = {
+            apiKey: "AIzaSyBaGhgvCF377RgZ_DQog3jdI9YdE_yzsV0",
+            authDomain: "fims-518a7.firebaseapp.com",
+            projectId: "fims-518a7",
+            storageBucket: "fims-518a7.firebasestorage.app",
+            messagingSenderId: "652194354271",
+            appId: "1:652194354271:web:5afa9218eefef7598377ea"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+        const db = firebase.firestore();
+
+        let inventoryItems = [];
+        let currentRole = "employee";
+        let sortByCategory = false;
+
+        // Check the user and their role.
+        auth.onAuthStateChanged(async function (user) {
+            if (!user) {
+                window.location.replace("login.html");
+                return;
+            }
+
+            try {
+                const userDoc = await db.collection("users").doc(user.uid).get();
+                currentRole = userDoc.exists && userDoc.data().role === "admin" ? "admin" : "employee";
+
+                // Set up the log out button.
+                document.getElementById("logout-button").addEventListener("click", async function () {
+                    await auth.signOut();
+                    window.location.replace("login.html");
+                });
+
+                startPage();
+            } catch (error) {
+                console.log(error);
+                alert("Could not load your account.");
+            }
+        });
+
+        // Listen for inventory changes and set up the page buttons.
+        function startPage() {
+            db.collection("inventory").onSnapshot(function (snapshot) {
+                inventoryItems = snapshot.docs.map(function (doc) {
+                    return { id: doc.id, ...doc.data() };
+                });
+                showInventory();
+            }, function (error) {
+                console.log(error);
+                showTableMessage("Could not load inventory.");
+            });
+
+            document.getElementById("inventory-search-form").addEventListener("submit", function (event) {
+                event.preventDefault();
+                showInventory();
+            });
+
+            document.getElementById("show-all-inventory").addEventListener("click", function () {
+                document.getElementById("search-query").value = "";
+                showInventory();
+            });
+
+            // Switch between item-code and category sorting.
+            document.getElementById("sort-by-category").addEventListener("click", function () {
+                sortByCategory = !sortByCategory;
+                this.textContent = sortByCategory ? "Sort by Item Code" : "Sort by Category";
+                showInventory();
+            });
+        }
+
+        // Show a message in the inventory table.
+        function showTableMessage(message) {
+            const tableBody = document.getElementById("inventory-table-body");
+            tableBody.textContent = "";
+            const row = document.createElement("tr");
+            const cell = document.createElement("td");
+            cell.colSpan = 6;
+            cell.textContent = message;
+            row.appendChild(cell);
+            tableBody.appendChild(row);
+        }
+
+        // Find matching items and display them.
+        function showInventory() {
+            const searchText = document.getElementById("search-query").value.trim().toLowerCase();
+            const matches = inventoryItems.filter(function (item) {
+                const name = (item.itemName || "").toLowerCase();
+                const code = (item.itemCode || "").toLowerCase();
+                return name.includes(searchText) || code.includes(searchText);
+            });
+            displayInventory(matches);
+        }
+
+        // Build the table rows and highlight low quantities.
+        function displayInventory(items) {
+            const tableBody = document.getElementById("inventory-table-body");
+
+            // Sort by category or item code.
+            items.sort(function (a, b) {
+                const first = sortByCategory ? (a.category || "") : (a.itemCode || "");
+                const second = sortByCategory ? (b.category || "") : (b.itemCode || "");
+                return first.localeCompare(second);
+            });
+
+            if (items.length === 0) {
+                showTableMessage("No inventory items found.");
+                return;
+            }
+
+            // Clear the old rows before adding the new ones.
+            tableBody.textContent = "";
+
+            items.forEach(function (item) {
+                const row = document.createElement("tr");
+                const nameCell = document.createElement("td");
+                nameCell.textContent = item.itemName || "";
+
+                // Mark items with five or fewer units in red.
+                if (Number(item.quantity) <= 5) {
+                    nameCell.style.color = "red";
+                }
+                row.appendChild(nameCell);
+
+                const values = [item.itemCode || "", item.category || "", item.quantity ?? "", item.expirationDate || ""];
+                values.forEach(function (value) {
+                    const cell = document.createElement("td");
+                    cell.textContent = value;
+                    row.appendChild(cell);
+                });
+
+                // Only admins can edit or delete items.
+                const actionCell = document.createElement("td");
+                if (currentRole === "admin") {
+                    const editButton = document.createElement("button");
+                    editButton.textContent = "Edit";
+                    editButton.type = "button";
+                    editButton.addEventListener("click", function () {
+                        editQuantity(item, row, actionCell);
+                    });
+                    actionCell.appendChild(editButton);
+
+                    const deleteButton = document.createElement("button");
+                    deleteButton.textContent = "Delete";
+                    deleteButton.type = "button";
+                    deleteButton.addEventListener("click", function () {
+                        deleteItem(item.id);
+                    });
+                    actionCell.appendChild(deleteButton);
+                }
+                row.appendChild(actionCell);
+                tableBody.appendChild(row);
+            });
+        }
+
+        // Let an admin change an item's quantity.
+        function editQuantity(item, row, actionCell) {
+            if (currentRole !== "admin") return;
+
+            const quantityCell = row.children[3];
+            const quantityInput = document.createElement("input");
+            quantityInput.type = "number";
+            quantityInput.min = "0";
+            quantityInput.step = "1";
+            quantityInput.value = item.quantity ?? 0;
+            quantityCell.textContent = "";
+            quantityCell.appendChild(quantityInput);
+            actionCell.textContent = "";
+
+            const saveButton = document.createElement("button");
+            saveButton.textContent = "Save";
+            saveButton.type = "button";
+            saveButton.addEventListener("click", async function () {
+                const newQuantity = Number(quantityInput.value);
+                if (quantityInput.value.trim() === "" || !Number.isInteger(newQuantity) || newQuantity < 0) {
+                    alert("Enter a whole number that is zero or greater.");
+                    return;
+                }
+
+                saveButton.disabled = true;
+                try {
+                    await db.collection("inventory").doc(item.id).update({ quantity: newQuantity });
+                } catch (error) {
+                    console.log(error);
+                    alert("Could not update the quantity.");
+                    saveButton.disabled = false;
+                }
+            });
+            actionCell.appendChild(saveButton);
+
+            const cancelButton = document.createElement("button");
+            cancelButton.textContent = "Cancel";
+            cancelButton.type = "button";
+            cancelButton.addEventListener("click", showInventory);
+            actionCell.appendChild(cancelButton);
+        }
+
+        // Delete an item after confirmation.
+        async function deleteItem(id) {
+            if (!confirm("Are you sure you want to delete this item?")) return;
+            try {
+                await db.collection("inventory").doc(id).delete();
+            } catch (error) {
+                console.log(error);
+                alert("Could not delete inventory item.");
+            }
+        }
+    </script>
+</body>
+
+</html>
