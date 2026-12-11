@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Backstock</title>
+    <link rel="stylesheet" href="../css/backstock.css">
+</head>
+
+<body>
+    <nav>
+        <a href="index.html">Home</a>
+        <a href="inventory.html">Inventory</a>
+        <a href="backstock.html">Backstock</a>
+        <button type="button" id="logout-button">Log Out</button>
+    </nav>
+
+    <h1>Backstock Management</h1>
+    <p><small>This is the backstock management section.</small></p>
+
+    <section id="backstock-form">
+        <h2>Add New Backstock Item</h2>
+        <form id="backstock-entry-form">
+            <label for="item-name">Item Name:</label>
+            <input type="text" id="item-name" name="item-name" required><br><br>
+
+            <label for="item-code">Item Code:</label>
+            <input type="text" id="item-code" name="item-code"><br><br>
+
+            <label for="item-category">Category:</label>
+            <input type="text" id="item-category" name="item-category" required><br><br>
+
+            <label for="item-quantity">Quantity:</label>
+            <input type="number" id="item-quantity" name="item-quantity" min="1" step="1" required><br><br>
+
+            <label for="item-expiration">Expiration Date:</label>
+            <input type="text" id="item-expiration" name="item-expiration" placeholder="YYYY-MM-DD" required><br><br>
+
+            <input type="submit" value="Add Item">
+        </form>
+        <p id="backstock-message" role="status"></p>
+    </section>
+
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+    <script>
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyBaGhgvCF377RgZ_DQog3jdI9YdE_yzsV0",
+            authDomain: "fims-518a7.firebaseapp.com",
+            projectId: "fims-518a7",
+            storageBucket: "fims-518a7.firebasestorage.app",
+            messagingSenderId: "652194354271",
+            appId: "1:652194354271:web:5afa9218eefef7598377ea"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+        const db = firebase.firestore();
+        const currentPage = window.location.pathname.split("/").pop();
+
+        // Check the signed-in user and their role.
+        auth.onAuthStateChanged(async function (user) {
+            if (!user) {
+                window.location.replace("login.html");
+                return;
+            }
+
+            try {
+                const userDoc = await db.collection("users").doc(user.uid).get();
+                const role = userDoc.exists && userDoc.data().role === "admin" ? "admin" : "employee";
+
+                if (role !== "admin" && currentPage !== "inventory.html") {
+                    window.location.replace("inventory.html");
+                    return;
+                }
+
+                // Set up the log out button.
+                const logoutButton = document.getElementById("logout-button");
+                if (logoutButton) {
+                    logoutButton.addEventListener("click", async function () {
+                        await auth.signOut();
+                        window.location.replace("login.html");
+                    });
+                }
+
+                if (typeof startPage === "function") {
+                    startPage(role, user);
+                }
+            } catch (error) {
+                console.log(error);
+                await auth.signOut();
+                window.location.replace("login.html");
+            }
+        });
+
+        // Save a new backstock item.
+        function startPage(role, user) {
+            const form = document.getElementById("backstock-entry-form");
+            const message = document.getElementById("backstock-message");
+
+            // Read the form and add the item.
+            form.addEventListener("submit", async function (event) {
+                event.preventDefault();
+
+                const itemName = document.getElementById("item-name").value.trim();
+                const itemCode = document.getElementById("item-code").value.trim();
+                const category = document.getElementById("item-category").value.trim();
+                const quantity = Number(document.getElementById("item-quantity").value);
+                const expirationDate = document.getElementById("item-expiration").value.trim();
+
+                if (!itemCode) {
+                    message.textContent = "Please enter an item code.";
+                    return;
+                }
+
+                try {
+                    await db.collection("inventory").doc(itemCode).set({
+                        itemName: itemName,
+                        itemCode: itemCode,
+                        category: category,
+                        quantity: quantity,
+                        expirationDate: expirationDate
+                    });
+
+                    message.textContent = "Item added to inventory.";
+                    form.reset();
+                } catch (error) {
+                    console.log(error);
+                    message.textContent = error.code === "already-exists"
+                        ? "That item code is already being used."
+                        : "Could not add item.";
+                }
+            });
+        }
+
+    </script>
+</body>
+
+</html>
